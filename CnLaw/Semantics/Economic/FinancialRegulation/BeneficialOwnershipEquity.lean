@@ -406,11 +406,22 @@ theorem order_invariant (i : Nat) {xs ys : List Route} (perm : xs.Perm ys) :
     | trans _ _ h g => exact h.trans g
   simp only [resultFor,same]
 
-/-- 用任意独立列全且不重复的源表路径重算，核对股权份额，再独立核对含等号的门槛。 -/
+private theorem amount_eq_sum_products (i : Nat) (xs : List Route) :
+    amount i xs =
+      ((xs.filter (fun p => p.person == i)).map (fun p => (p.steps.map Prod.snd).prod)).sum := by
+  induction xs with
+  | nil => rfl
+  | cons p ps ih =>
+    by_cases h : p.person = i
+    · simp [amount, h, ih, List.prod_eq_foldr, List.foldr_map]
+    · simp [amount, h, ih, Rat.zero_add]
+
+/-- 从任意无重且列全的登记路径中筛出本人路径，逐路连乘后求和，再核对含本数的门槛。 -/
 theorem amount_and_cut {v b c out} (ok : assess v b c = some out)
     (xs : List Route) (nd : xs.Nodup) (exactly : ∀ p, p ∈ xs ↔ Recorded b (.inr c) p)
     (i : Nat) (q : Rat) (hit : Bool) (row : (i,q,hit) ∈ out.people) :
-    q = amount i xs ∧ (hit = true ↔ 1/4 ≤ q) := by
+    q = ((xs.filter (fun p => p.person == i)).map (fun p => (p.steps.map Prod.snd).prod)).sum ∧
+      (hit = true ↔ 1/4 ≤ q) := by
   obtain ⟨unique,mem⟩ := routes_exact ok
   have perm := (List.perm_ext_iff_of_nodup unique nd).mpr
     (fun p => (mem p).trans (exactly p).symm)
@@ -418,7 +429,7 @@ theorem amount_and_cut {v b c out} (ok : assess v b c = some out)
   obtain ⟨j,_,h⟩ := List.mem_map.mp row
   rw [order_invariant j perm] at h
   cases h
-  simp
+  exact ⟨amount_eq_sum_products _ _, by simp⟩
 
 /-- 任何两条终点相同、乘积相同的不同路径互相替换，可能同时保住所有人
     的比例和判断。若原清单无重，替换必丢一条且重复一条。 -/
@@ -502,6 +513,19 @@ theorem changed_owner :
     (assess true (branches false 1) 10).map Report.people = some [(1,1/4,true),(2,3/4,true)] ∧
     (assess true (branches false 3) 10).map Report.people =
       some [(1,1/8,false),(3,1/8,false),(2,3/4,true)] := by decide +kernel
+
+@[legal_auxiliary "甲直持 3/16，乙公司持有目标 1/4。只改变乙公司中 1/4 股权的最终持有人"]
+private def sixteenth (who : Nat) : List Register :=
+  [⟨10,[person 1 (3/16),company 11 (1/4),person 2 (9/16)]⟩,
+   ⟨11,[person who (1/4),person 3 (3/4)]⟩]
+
+/-- 甲经乙公司再得 1/16 时恰达 25%。换人为第四人后，两人都未达标。 -/
+theorem sixteenth_owner :
+    (assess true (sixteenth 1) 10).map Report.people =
+      some [(1,1/4,true),(3,3/16,false),(2,9/16,true)] ∧
+    (assess true (sixteenth 4) 10).map Report.people =
+      some [(1,3/16,false),(4,1/16,false),(3,3/16,false),(2,9/16,true)] := by
+  decide +kernel
 
 /-- 未核实、缺表、重复登记、比例无效、循环均须停止。 -/
 theorem invalid_inputs :
